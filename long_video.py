@@ -1,39 +1,58 @@
-name: Cosmos Vault Long Video
+import random
+from pathlib import Path
+from utils_cosmos import (
+    build_scene_clip,
+    concat_mix_and_subtitle,
+    create_cosmic_badge,
+    fetch_broll_video,
+    fetch_wiki_space_images,
+    generate_script_json,
+    synthesize_audio,
+    upload_to_youtube,
+)
 
-on:
-  workflow_dispatch:
-  schedule:
-    - cron: '0 23 * * 0'
+TOPICS = [
+    ("Inside Black Holes: What Physics Can't Explain Yet", "BLACK HOLE", "Black_hole"),
+    ("How James Webb Is Rewriting the Early Universe", "JAMES WEBB", "James_Webb_Space_Telescope"),
+    ("Europa's Subsurface Ocean: Our Best Shot at Alien Life?", "EUROPA", "Europa_(moon)"),
+    ("Voyager 1's 49-Year Journey Beyond the Solar System", "VOYAGER 1", "Voyager_1"),
+]
 
-jobs:
-  build-and-upload-long:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
 
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
+def main() -> None:
+    topic_title, label, wiki_title = random.choice(TOPICS)
+    work = Path("work_long")
+    work.mkdir(exist_ok=True)
 
-      - name: Install FFmpeg and fonts
-        run: |
-          if ! command -v ffmpeg >/dev/null 2>&1 || [ ! -f /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf ]; then
-            sudo apt-get update
-            sudo apt-get install -y ffmpeg fonts-dejavu-core
-          fi
+    prompt = f"""
+You are the lead documentary writer for 'Cosmos Vault'.
+Write an 8-10 minute YouTube documentary script (~1,350 words) about: "{topic_title}"
+Split into 12-14 scenes. Each scene must include:
+- "narration": engaging spoken documentary English
+- "badge": 2-4 word uppercase badge
+- "video_query": 2-3 word stock video query (e.g. "deep space nebula", "radio telescope", "planet earth orbit")
+Return JSON with keys: "title", "description", "tags", "scenes".
+"""
+    data = generate_script_json(prompt)
+    scenes = data["scenes"]
+    images = fetch_wiki_space_images(wiki_title, work / "images", len(scenes), (1920, 1080))
 
-      - name: Install packages
-        run: |
-          pip install --upgrade pip
-          pip install google-genai "edge-tts>=7.3.1" openai-whisper google-api-python-client google-auth requests pillow
+    clips = []
+    for idx, sc in enumerate(scenes):
+        mp3 = work / f"v_{idx}.mp3"
+        ov = work / f"ov_{idx}.png"
+        mp4 = work / f"sc_{idx}.mp4"
+        dur = synthesize_audio(sc["narration"], mp3)
+        create_cosmic_badge(sc.get("badge", label), (1920, 1080), ov, is_shorts=False)
+        broll = fetch_broll_video(sc.get("video_query", ""), work / f"br_{idx}.mp4", is_shorts=False) if idx % 2 == 0 else None
+        build_scene_clip(broll or images[idx], mp3, ov, dur, (1920, 1080), idx, mp4, is_broll=bool(broll))
+        clips.append(mp4)
 
-      - name: Generate and Upload Long Video
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
-          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
-          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
-          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
-        run: python long_video.py
+    out_mp4 = Path("final_long.mp4")
+    concat_mix_and_subtitle(clips, work, out_mp4, is_shorts=False)
+    vid_id = upload_to_youtube(out_mp4, data["title"], data["description"], data["tags"])
+    print("Uploaded Cosmos Long ID:", vid_id)
+
+
+if __name__ == "__main__":
+    main()
