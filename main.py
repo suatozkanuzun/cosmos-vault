@@ -75,8 +75,18 @@ Rules:
     return json.loads(raw)
 
 async def make_voice(text, out_path):
-    communicate = edge_tts.Communicate(text, "en-US-AndrewNeural", rate="+2%")
-    await communicate.save(out_path)
+    voices = ["en-US-AndrewNeural", "en-US-GuyNeural", "en-US-ChristopherNeural", "en-US-JennyNeural"]
+    last_err = None
+    for attempt in range(4):
+        voice = voices[attempt % len(voices)]
+        try:
+            communicate = edge_tts.Communicate(text, voice)
+            await communicate.save(out_path)
+            return
+        except Exception as e:
+            last_err = e
+            await asyncio.sleep(2 * (attempt + 1))
+    raise last_err
 
 def fetch_wiki_space_photos(wiki_title, limit=6):
     api_url = "".join(["https", "://", "en.wikipedia.org", "/w/api.php"])
