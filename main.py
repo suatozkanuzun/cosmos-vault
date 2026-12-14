@@ -54,7 +54,10 @@ Return JSON with keys: "title" (max 55 chars + #Shorts), "description" (2 senten
 
     out_mp4 = Path("final_short.mp4")
     concat_mix_and_subtitle(clips, work, out_mp4, is_shorts=True)
-    vid_id = upload_to_youtube(out_mp4, data["title"], data["description"], data["tags"])
+    title = data.get("title") or f"{topic_title} #Shorts"
+    desc = data.get("description") or f"{topic_title} #space #astronomy #cosmos #shorts"
+    tags = data.get("tags") or ["space", "astronomy", "cosmos", "science", "shorts"]
+    vid_id = upload_to_youtube(out_mp4, title, desc, tags)
     print("Uploaded Cosmos Shorts ID:", vid_id)
 
 
